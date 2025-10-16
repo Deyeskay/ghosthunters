@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Hunters & Ghosts (Peer-to-Peer)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1220;
+      --panel: #151a2e;
+      --accent: #7bdcf7;
+      --accent2: #f7c46c;
+      --good: #86f76c;
+      --bad: #f76c6c;
+      --muted: #9aa3b2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      background: radial-gradient(1200px 800px at 70% 10%, #151a2e 0%, #0b0e1a 50%, #0a0c18 100%);
+      color: #eaeef9;
+      min-height: 100vh; display: grid; place-items: center;
+    }
+    .wrap { width: min(1100px, 95vw); }
+    h1 { font-weight: 800; letter-spacing: 0.4px; margin: 14px 0 8px; }
+    #menu, #hud, #lobby { background: rgba(16,18,31,0.7); border: 1px solid #2a3358; border-radius: 12px; padding: 12px 14px; }
+    #menu { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: end; }
+    label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
+    input[type=text] {
+      background: #0f1424; color: #eaeef9; border: 1px solid #2c3660; border-radius: 8px; padding: 10px 12px; font-size: 14px; outline: none;
+    }
+    input[type=text]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(123,220,247,0.15); }
+    button {
+      background: linear-gradient(180deg, #22305a, #1c284e);
+      border: 1px solid #3a4d86; color: #eaf2ff; border-radius: 10px; padding: 10px 14px; font-weight: 700; cursor: pointer;
+    }
+    button.accent { background: linear-gradient(180deg, #2b7ab1, #295daa); border-color: #3d87d3; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    #hud { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
+    #hud .left { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+    #hud .right { text-align: right; font-size: 12px; color: var(--muted); }
+    #roleBadge {
+      font-weight: 800; padding: 6px 10px; border-radius: 8px;
+      background: #17314f; border: 1px solid #385a8a;
+    }
+    #roleBadge.hunter { background: rgba(255, 170, 61, 0.15); border-color: #c7983e; color: #ffda8a; }
+    #roleBadge.ghost { background: rgba(115, 255, 185, 0.12); border-color: #56c298; color: #b4ffd7; }
+    #roleBadge.spectator { background: rgba(130,130,130,.15); border-color: #666; color: #ccc; }
+    #canvasWrap { margin-top: 10px; border-radius: 12px; overflow: hidden; border: 1px solid #2a3358; position: relative; }
+    #game { display: block; width: min(1100px, 95vw); aspect-ratio: 16/9; background: #060811; image-rendering: pixelated; }
+    #overlayMsg {
+      position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; color: #fff;
+      font-weight: 800; font-size: clamp(18px, 3vw, 28px); text-shadow: 0 2px 12px rgba(0,0,0,.7);
+    }
+    #legend { margin-top: 10px; font-size: 12px; color: #aab3c5; }
+    .pill { display: inline-block; padding: 2px 6px; border: 1px solid #384370; border-radius: 999px; margin-right: 6px; color: #c9d7ff; }
+    .kpi { font-weight: 700; color: #cde2ff; }
+    #lobby { display: none; margin-top: 10px; }
+    #playerList { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+    .player-card { background: rgba(21, 26, 46, 0.7); border: 1px solid #2a3358; border-radius: 8px; padding: 10px; min-width: 180px; display: flex; flex-direction: column; gap: 8px; }
+    .player-name { font-weight: bold; }
+    .player-role { display: flex; gap: 6px; }
+    .role-btn { flex: 1; padding: 6px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; border: 1px solid transparent; transition: all 0.1s ease; }
+    .role-btn.hunter { background: rgba(255, 170, 61, 0.2); color: #ffda8a; }
+    .role-btn.ghost { background: rgba(115, 255, 185, 0.2); color: #b4ffd7; }
+    .role-btn.spectator { background: rgba(130,130,130,.2); color: #ccc; }
+    .role-btn.selected { box-shadow: 0 0 0 2px var(--accent); }
+    .role-btn.hunter.selected { background: rgba(255, 170, 61, 0.4); border-color: #c7983e; }
+    .role-btn.ghost.selected { background: rgba(115, 255, 185, 0.4); border-color: #56c298; }
+    .role-btn.spectator.selected { background: rgba(130,130,130,.4); border-color: #666; }
+    #startBtn { margin-top: 15px; display: block; width: 100%; padding: 12px; font-size: 16px; }
+    .error-msg { color: var(--bad); text-align: center; margin-top: 10px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Hunters & Ghosts 👻🔫</h1>
+
+    <div id="menu">
+      <label>
+        Display name
+        <input type="text" id="nameInput" placeholder="e.g. Nova" maxlength="16" />
+      </label>
+      <label>
+        4-digit room code
+        <input type="text" id="codeInput" placeholder="1234" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" />
+      </label>
+      <div style="display:flex; gap:8px;">
+        <button id="createBtn" class="accent">Create Room</button>
+        <button id="joinBtn">Join Room</button>
+      </div>
+    </div>
+
+    <div id="lobby">
+      <h2>Lobby - Room: <span id="lobbyRoomCode"></span></h2>
+      <p>Choose your role below. At least 1 Hunter and 1 Ghost are required to start.</p>
+      <div id="playerList"></div>
+      <button id="startBtn" class="accent" disabled>Start Game</button>
+      <div id="lobbyError" class="error-msg"></div>
+    </div>
+
+    <div id="hud">
+      <div class="left">
+        <div id="roleBadge" class="pill spectator">SPECTATOR</div>
+        <div class="pill">Room: <span id="roomKpi" class="kpi">-</span></div>
+        <div class="pill">Players: <span id="playersKpi" class="kpi">0</span></div>
+        <div class="pill">Ping: <span id="pingKpi" class="kpi">-</span> ms</div>
+        <div class="pill">Hunters Kills: <span id="hkKpi" class="kpi">0</span></div>
+        <div class="pill">Ghosts Downs: <span id="gdKpi" class="kpi">0</span></div>
+        <button id="resetBtn" style="display:none;">Reset (Host)</button>
+      </div>
+      <div class="right">
+        Controls: WASD to move. Hunters: Left click to shoot. Ghosts: overlap a hunter to down them. Portals (ghost-only) reset your invisibility timer.
+      </div>
+    </div>
+
+    <div id="canvasWrap">
+      <canvas id="game" width="1280" height="720"></canvas>
+      <div id="overlayMsg"></div>
+    </div>
+
+    <div id="legend">
+      - Hunters see hunters, bullets, and map. Ghosts are invisible unless they attack or are shot, then they blink for 3s.<br/>
+      - Ghost health: 4 hits (dies on 4th). Portals are visible to ghosts only; entering a portal makes a ghost invisible again immediately.
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script>
+    // -----------------------------
+    // Config and constants
+    // -----------------------------
+    const CANVAS_W = 1280, CANVAS_H = 720;
+    const TICK_HZ = 60;
+    const SNAPSHOT_HZ = 20;
+    const HUNTER_SPEED = 3.2, GHOST_SPEED = 3.84; // ghost 20% faster
+    const PLAYER_RADIUS = 14;
+    const BULLET_SPEED = 8, BULLET_TTL = 1400, ROF_MS = 240; // bullet fast, ~1.5x ghost if you consider movement scaler
+    const HUNTER_STUN_MS = 1000;
+    const GHOST_RESPAWN_MS = 2500;
+    const GHOST_MAX_HITS = 4;
+    const GHOST_VIS_MS = 3000;
+    const PORTAL_RADIUS = 20;
+    const PORTAL_COOLDOWN = 8000;
+
+    const COLORS = {
+      bg: '#060811',
+      wall: '#24304c',
+      wallEdge: '#32466f',
+      hunter: '#ffb65e',
+      hunterEdge: '#e79011',
+      ghost: '#b9ffe3',
+      ghostEdge: '#5fdfb4',
+      spectator: '#bdbdbd',
+      bullet: '#ffe066',
+      portal: '#63c6ff',
+      portalEdge: '#9ee0ff',
+    };
+
+    // PeerJS options (uses PeerServer Cloud)
+    const peerOpts = {
+      debug: 0,
+      secure: true,
+      host: '0.peerjs.com',
+      port: 443,
+      config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
+    };
+
+    // -----------------------------
+    // Map
+    // -----------------------------
+    const walls = [
+      // outer border
+      {x: 20, y: 20, w: CANVAS_W-40, h: 20},
+      {x: 20, y: CANVAS_H-40, w: CANVAS_W-40, h: 20},
+      {x: 20, y: 40, w: 20, h: CANVAS_H-80},
+      {x: CANVAS_W-40, y: 40, w: 20, h: CANVAS_H-80},
+      // inner obstacles
+      {x: 200, y: 150, w: 260, h: 28},
+      {x: 820, y: 150, w: 260, h: 28},
+      {x: 450, y: 260, w: 380, h: 28},
+      {x: 220, y: 380, w: 240, h: 28},
+      {x: 820, y: 380, w: 240, h: 28},
+      {x: 560, y: 510, w: 180, h: 28},
+    ];
+
+    const portals = [
+      {x: 140, y: 120}, {x: CANVAS_W-140, y: 120},
+      {x: 140, y: CANVAS_H-120}, {x: CANVAS_W-140, y: CANVAS_H-120},
+    ];
+
+    const spawnsHunters = [
+      {x: 120, y: CANVAS_H/2}, {x: 220, y: CANVAS_H/2-60},
+      {x: 220, y: CANVAS_H/2+60}, {x: 180, y: CANVAS_H/2+120},
+    ];
+    const spawnsGhosts = [
+      {x: CANVAS_W-120, y: CANVAS_H/2}, {x: CANVAS_W-220, y: CANVAS_H/2-60},
+      {x: CANVAS_W-220, y: CANVAS_H/2+60}, {x: CANVAS_W-180, y: CANVAS_H/2+120},
+    ];
+
+    // -----------------------------
+    // DOM
+    // -----------------------------
+    const nameInput = document.getElementById('nameInput');
+    const codeInput = document.getElementById('codeInput');
+    const createBtn = document.getElementById('createBtn');
+    const joinBtn = document.getElementById('joinBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const menu = document.getElementById('menu');
+    const hud = document.getElementById('hud');
+    const roleBadge = document.getElementById('roleBadge');
+    const roomKpi = document.getElementById('roomKpi');
+    const playersKpi = document.getElementById('playersKpi');
+    const pingKpi = document.getElementById('pingKpi');
+    const hkKpi = document.getElementById('hkKpi');
+    const gdKpi = document.getElementById('gdKpi');
+    const lobby = document.getElementById('lobby');
+    const lobbyRoomCode = document.getElementById('lobbyRoomCode');
+    const playerList = document.getElementById('playerList');
+    const startBtn = document.getElementById('startBtn');
+    const lobbyError = document.getElementById('lobbyError');
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const overlayMsg = document.getElementById('overlayMsg');
+
+    // -----------------------------
+    // Globals
+    // -----------------------------
+    let isHost = false;
+    let roomCode = null;
+    let peer = null;
+    let connMap = {}; // host: peerId -> DataConnection
+    let hostConn = null; // client: connection to host
+
+    let localId = null;
+    let localRole = 'spectator';
+    let lastPingSent = 0;
+    let aiming = {x: CANVAS_W/2, y: CANVAS_H/2, left: false};
+    let keys = {w:false, a:false, s:false, d:false};
+
+    const world = {
+      players: {}, // id -> {id,name,role,x,y,vx,vy,alive,respawnAt,hitsTaken,visibleUntil,lastShot,lives,input}
+      bullets: [],
+      score: {hunterKills: 0, ghostDowns: 0},
+      serverTime: 0,
+      portals: portals.map(p => ({...p, cooldown: 0})),
+      gameActive: false
+    };
+
+    // -----------------------------
+    // Utils
+    // -----------------------------
+    const now = () => performance.now();
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const dist2 = (x1,y1,x2,y2) => (x1-x2)*(x1-x2)+(y1-y2)*(y1-y2);
+    const circleRectCollide = (cx,cy, r, rx,ry,rw,rh) => {
+      const nx = clamp(cx, rx, rx+rw);
+      const ny = clamp(cy, ry, ry+rh);
+      const dx = cx - nx, dy = cy - ny;
+      return (dx*dx + dy*dy) <= r*r;
+    };
+    function collideWallsCircle(x, y, r) {
+      for (const w of walls) if (circleRectCollide(x, y, r, w.x, w.y, w.w, w.h)) return true;
+      return false;
+    }
+    function placeAtSpawn(role) {
+      const arr = role === 'hunter' ? spawnsHunters : spawnsGhosts;
+      const s = arr[Math.floor(Math.random()*arr.length)];
+      return {x: s.x + (Math.random()*20-10), y: s.y + (Math.random()*20-10)};
+    }
+    function ghostIsVisibleToHunters(p, tNow) {
+      return (p.visibleUntil || 0) > tNow;
+    }
+    function roleBadgeSet(role) {
+      roleBadge.className = '';
+      roleBadge.classList.add('pill');
+      roleBadge.classList.add(role);
+      roleBadge.textContent = role.toUpperCase();
+    }
+    function updateHudCounters() {
+      playersKpi.textContent = Object.keys(world.players).length;
+      hkKpi.textContent = world.score.hunterKills;
+      gdKpi.textContent = world.score.ghostDowns;
+    }
+    function randomCode() {
+      return String(1000 + Math.floor(Math.random()*9000));
+    }
+    function makeId() {
+      return Math.random().toString(36).slice(2, 10);
+    }
+
+    // -----------------------------
+    // Input handlers
+    // -----------------------------
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      if (['w','W','ArrowUp'].includes(e.key)) keys.w = true;
+      if (['a','A','ArrowLeft'].includes(e.key)) keys.a = true;
+      if (['s','S','ArrowDown'].includes(e.key)) keys.s = true;
+      if (['d','D','ArrowRight'].includes(e.key)) keys.d = true;
+    });
+    window.addEventListener('keyup', (e) => {
+      if (['w','W','ArrowUp'].includes(e.key)) keys.w = false;
+      if (['a','A','ArrowLeft'].includes(e.key)) keys.a = false;
+      if (['s','S','ArrowDown'].includes(e.key)) keys.s = false;
+      if (['d','D','ArrowRight'].includes(e.key)) keys.d = false;
+    });
+    canvas.addEventListener('mousemove', (e) => {
+      if (!world.gameActive) return;
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      aiming.x = (e.clientX - rect.left) * scaleX;
+      aiming.y = (e.clientY - rect.top) * scaleY;
+    });
+    canvas.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      aiming.left = true;
+      fireShoot();
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) aiming.left = false;
+    });
+
+    // -----------------------------
+    // Messaging
+    // -----------------------------
+    function sendToHost(type, data={}) {
+      if (!hostConn || hostConn.open !== true) return;
+      hostConn.send({t: type, d: data, ts: now()});
+    }
+    function broadcast(type, data={}) {
+      for (const id in connMap) {
+        const c = connMap[id];
+        if (c.open) c.send({t: type, d: data, ts: now()});
+      }
+      if (isHost && type === 'snapshot') {
+        applySnapshot(data, true);
+      }
+    }
+
+    // -----------------------------
+    // Client actions
+    // -----------------------------
+    function fireShoot() {
+      if (localRole !== 'hunter' || !world.gameActive) return;
+      if (isHost) {
+        const me = world.players[localId];
+        if (me && me.alive) hostSpawnBullet(me, aiming.x, aiming.y);
+      } else {
+        sendToHost('shoot', {aimX: aiming.x, aimY: aiming.y});
+      }
+    }
+    function sendInputs() {
+      if (!world.gameActive) return;
+      if (!isHost) {
+        sendToHost('input', {keys, aimX: aiming.x, aimY: aiming.y});
+        const t = now();
+        if (t - lastPingSent > 1000) {
+          lastPingSent = t; sendToHost('ping', {t});
+        }
+      }
+      // Host applies its own input locally
+      if (isHost) {
+        const me = world.players[localId];
+        if (me) me.input = {keys: {...keys}};
+      }
+    }
+
+    // -----------------------------
+    // Lobby UI
+    // -----------------------------
+    function updateLobbyUI() {
+      if (world.gameActive) return; // only in lobby
+      lobbyRoomCode.textContent = roomCode || '-';
+      playerList.innerHTML = '';
+
+      const players = Object.values(world.players).sort((a,b)=>a.name.localeCompare(b.name));
+      players.forEach(player => {
+        const card = document.createElement('div');
+        card.className = 'player-card';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'player-name';
+        nameEl.textContent = player.name + (player.id === localId ? ' (You)' : '');
+        card.appendChild(nameEl);
+
+        const roleEl = document.createElement('div');
+        roleEl.className = 'player-role';
+        ['hunter','ghost','spectator'].forEach(role => {
+          const btn = document.createElement('button');
+          btn.className = `role-btn ${role}` + (role === player.role ? ' selected' : '');
+          btn.textContent = role.charAt(0).toUpperCase()+role.slice(1);
+          if (player.id === localId) {
+            btn.onclick = () => {
+              if (isHost) {
+                world.players[localId].role = role;
+                hostBroadcastSnapshot();
+              } else {
+                sendToHost('roleChange', {role});
+              }
+            };
+          } else {
+            btn.disabled = true;
+          }
+          roleEl.appendChild(btn);
+        });
+        card.appendChild(roleEl);
+        playerList.appendChild(card);
+      });
+
+      const hunters = players.filter(p=>p.role==='hunter').length;
+      const ghosts  = players.filter(p=>p.role==='ghost').length;
+      const canStart = hunters >= 1 && ghosts >= 1;
+      startBtn.disabled = !canStart || !isHost || world.gameActive;
+      lobbyError.textContent = canStart ? '' : 'Need at least 1 Hunter and 1 Ghost to start';
+
+      localRole = world.players[localId]?.role || 'spectator';
+      roleBadgeSet(localRole);
+    }
+
+    // -----------------------------
+    // Host logic
+    // -----------------------------
+    function hostAddPlayer(peerId, name) {
+      if (world.players[peerId]) return world.players[peerId];
+      world.players[peerId] = {
+        id: peerId, name: name || 'Player',
+        role: 'spectator', // Host starts as spectator; can change in lobby
+        x: CANVAS_W/2, y: CANVAS_H/2, vx:0, vy:0,
+        alive: true, respawnAt: 0, hitsTaken: 0, visibleUntil: 0, lastShot: 0, lives: 3, input: {keys:{}}
+      };
+      updateHudCounters();
+      updateLobbyUI();
+      return world.players[peerId];
+    }
+    function hostRemovePlayer(peerId) {
+      delete world.players[peerId];
+      delete connMap[peerId];
+      updateHudCounters();
+      hostBroadcastSnapshot();
+    }
+    function tryMove(p, speed, dt) {
+      if (!p.alive) return;
+      if (p.respawnAt > world.serverTime) return; // stunned
+      let dx=0, dy=0;
+      const inp = p.input || {keys:{}};
+      if (inp.keys?.w) dy -= 1;
+      if (inp.keys?.s) dy += 1;
+      if (inp.keys?.a) dx -= 1;
+      if (inp.keys?.d) dx += 1;
+      const len = Math.hypot(dx,dy);
+      if (!len) return;
+      const ux = dx/len, uy = dy/len;
+      let nx = p.x + ux*speed*dt, ny = p.y + uy*speed*dt;
+      let tx = nx, ty = p.y;
+      if (collideWallsCircle(tx, ty, PLAYER_RADIUS)) tx = p.x;
+      ty = ny;
+      if (collideWallsCircle(tx, ty, PLAYER_RADIUS)) ty = p.y;
+      tx = clamp(tx, 40+PLAYER_RADIUS, CANVAS_W-40-PLAYER_RADIUS);
+      ty = clamp(ty, 60+PLAYER_RADIUS, CANVAS_H-60-PLAYER_RADIUS);
+      p.x = tx; p.y = ty;
+    }
+    function hostSpawnBullet(owner, aimX, aimY) {
+      if (!world.gameActive || !owner.alive || owner.role !== 'hunter') return;
+      const t = world.serverTime;
+      if (t - owner.lastShot < ROF_MS) return;
+      owner.lastShot = t;
+      const dx = aimX - owner.x, dy = aimY - owner.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const ndx = dx/len, ndy = dy/len;
+      const id = 'b' + makeId();
+      world.bullets.push({
+        id, owner: owner.id,
+        x: owner.x + ndx*(PLAYER_RADIUS+6),
+        y: owner.y + ndy*(PLAYER_RADIUS+6),
+        dx: ndx, dy: ndy, ttl: BULLET_TTL
+      });
+    }
+    function downHunter(h) {
+      if (!h.alive) return;
+      h.lives--;
+      if (h.lives <= 0) {
+        h.alive = false;
+        world.score.ghostDowns++;
+        checkWinCondition();
+      } else {
+        h.respawnAt = world.serverTime + HUNTER_STUN_MS;
+      }
+    }
+    function killGhost(g) {
+      g.alive = false;
+      g.respawnAt = world.serverTime + GHOST_RESPAWN_MS;
+      g.hitsTaken = 0; g.visibleUntil = 0;
+      world.score.hunterKills++;
+      checkWinCondition();
+    }
+    function respawnIfReady(p) {
+      if (p.alive || p.role === 'spectator') return;
+      if (world.serverTime >= p.respawnAt) {
+        if (p.role === 'hunter' && p.lives <= 0) return; // eliminated
+        const s = placeAtSpawn(p.role);
+        p.x = s.x; p.y = s.y; p.alive = true; p.respawnAt = 0;
+      }
+    }
+    function checkWinCondition() {
+      const active = Object.values(world.players).filter(p=>p.role!=='spectator');
+      const huntersAlive = active.filter(p=>p.role==='hunter' && p.alive).length;
+      const ghostsAlive  = active.filter(p=>p.role==='ghost'  && p.alive).length;
+      if (world.gameActive && (huntersAlive === 0 || ghostsAlive === 0)) {
+        world.gameActive = false;
+        const winner = huntersAlive === 0 ? 'ghosts' : 'hunters';
+        broadcast('gameOver', {winner});
+        overlayMsg.textContent = winner === 'hunters' ? 'Hunters Win!' : 'Ghosts Win!';
+        setTimeout(()=>{ if (!world.gameActive) overlayMsg.textContent = 'Game Over! (Host can Reset)'; }, 3000);
+      }
+    }
+    function hostTick(dtMs) {
+      world.serverTime = now();
+
+      // portal cooldowns
+      for (const prt of world.portals) { prt.cooldown = Math.max(0, prt.cooldown - dtMs); }
+
+      if (!world.gameActive) { updateLobbyUI(); return; }
+
+      // Ensure host applies its own input every tick
+      if (isHost && world.players[localId]) {
+        world.players[localId].input = {keys: {...keys}};
+      }
+
+      // movement
+      for (const p of Object.values(world.players)) {
+        if (p.role === 'spectator') continue;
+        const speed = p.role === 'hunter' ? HUNTER_SPEED : GHOST_SPEED;
+        tryMove(p, speed, dtMs * 0.06);
+      }
+
+      // bullets
+      const next = [];
+      for (const b of world.bullets) {
+        b.ttl -= dtMs; if (b.ttl <= 0) continue;
+        const nx = b.x + b.dx * BULLET_SPEED, ny = b.y + b.dy * BULLET_SPEED;
+        let hitWall = false;
+        for (const w of walls) { if (circleRectCollide(nx, ny, 4, w.x, w.y, w.w, w.h)) { hitWall = true; break; } }
+        if (hitWall) continue;
+
+        let hit = false;
+        for (const p of Object.values(world.players)) {
+          if (!p.alive || p.role !== 'ghost') continue;
+          if (dist2(nx, ny, p.x, p.y) <= (PLAYER_RADIUS+4)*(PLAYER_RADIUS+4)) {
+            p.hitsTaken++;
+            p.visibleUntil = world.serverTime + GHOST_VIS_MS;
+            if (p.hitsTaken >= GHOST_MAX_HITS) killGhost(p);
+            hit = true; break;
+          }
+        }
+        if (hit) continue;
+        b.x = nx; b.y = ny; next.push(b);
+      }
+      world.bullets = next;
+
+      // ghost attacks by overlap (only when not visible)
+      for (const g of Object.values(world.players)) {
+        if (!g.alive || g.role !== 'ghost') continue;
+        if (ghostIsVisibleToHunters(g, world.serverTime)) continue;
+        for (const h of Object.values(world.players)) {
+          if (!h.alive || h.role !== 'hunter') continue;
+          if (dist2(g.x,g.y,h.x,h.y) <= (PLAYER_RADIUS*2)*(PLAYER_RADIUS*2)) {
+            downHunter(h);
+            g.visibleUntil = world.serverTime + GHOST_VIS_MS;
+          }
+        }
+      }
+
+      // portals re-cloak - simple entry behavior
+      for (const g of Object.values(world.players)) {
+        if (!g.alive || g.role !== 'ghost') continue;
+        for (const pr of world.portals) {
+          if (pr.cooldown > 0) continue;
+          if (dist2(g.x,g.y,pr.x,pr.y) <= (PORTAL_RADIUS+PLAYER_RADIUS)*(PORTAL_RADIUS+PLAYER_RADIUS)) {
+            g.visibleUntil = 0;
+            pr.cooldown = PORTAL_COOLDOWN;
+          }
+        }
+      }
+
+      for (const p of Object.values(world.players)) respawnIfReady(p);
+      checkWinCondition();
+    }
+    function hostBroadcastSnapshot() {
+      const snapshot = {
+        serverTime: world.serverTime,
+        players: Object.values(world.players).map(p => ({
+          id: p.id, name: p.name, role: p.role,
+          x: p.x, y: p.y, alive: p.alive,
+          hitsTaken: p.hitsTaken, visibleUntil: p.visibleUntil, respawnAt: p.respawnAt,
+          lives: p.lives
+        })),
+        bullets: world.bullets.map(b => ({id: b.id, owner: b.owner, x: b.x, y: b.y})),
+        score: world.score,
+        portals: world.portals.map(p => ({x: p.x, y: p.y, cooldown: p.cooldown})),
+        gameActive: world.gameActive
+      };
+      broadcast('snapshot', snapshot);
+    }
+
+    // -----------------------------
+    // Client apply snapshot and render
+    // -----------------------------
+    let renderState = {players:{}, bullets:[], score:{hunterKills:0, ghostDowns:0}, serverTime:0, portals:[], gameActive:false};
+    function applySnapshot(snap) {
+      if (!snap || !snap.players) return; // guard if something arrives early
+      renderState.serverTime = snap.serverTime || now();
+      renderState.score = snap.score || renderState.score;
+      renderState.portals = snap.portals || [];
+      renderState.gameActive = !!snap.gameActive;
+
+      renderState.players = {};
+      for (const p of snap.players) renderState.players[p.id] = p;
+      renderState.bullets = snap.bullets || [];
+
+      world.players = renderState.players;
+      world.score = renderState.score;
+      world.portals = renderState.portals;
+      world.gameActive = renderState.gameActive;
+      updateHudCounters();
+
+      localRole = renderState.players[localId]?.role || 'spectator';
+      roleBadgeSet(localRole);
+
+      if (world.gameActive) {
+        lobby.style.display = 'none';
+        hud.style.display = 'grid';
+        if (isHost) resetBtn.style.display = 'inline-block';
+        overlayMsg.textContent = '';
+      } else {
+        lobby.style.display = 'block';
+        hud.style.display = 'grid';
+        resetBtn.style.display = 'none';
+        overlayMsg.textContent = 'Lobby. Waiting for host to start.';
+        updateLobbyUI();
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = COLORS.bg;
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+
+      // walls
+      for (const w of walls) {
+        ctx.fillStyle = COLORS.wall; ctx.fillRect(w.x,w.y,w.w,w.h);
+        ctx.strokeStyle = COLORS.wallEdge; ctx.lineWidth = 2; ctx.strokeRect(w.x+0.5,w.y+0.5,w.w-1,w.h-1);
+      }
+
+      // portals visible to ghosts (or host while in lobby)
+      if (localRole === 'ghost' || (isHost && !world.gameActive)) {
+        for (const pr of world.portals) {
+          ctx.beginPath(); ctx.arc(pr.x, pr.y, PORTAL_RADIUS, 0, Math.PI*2);
+          ctx.fillStyle = COLORS.portal + (pr.cooldown > 0 ? '44' : '22');
+          ctx.fill(); ctx.strokeStyle = COLORS.portalEdge; ctx.lineWidth = 2; ctx.stroke();
+        }
+      }
+
+      const t = renderState.serverTime || now();
+
+      // bullets
+      if (world.gameActive) {
+        ctx.fillStyle = COLORS.bullet;
+        for (const b of renderState.bullets) {
+          ctx.beginPath(); ctx.arc(b.x, b.y, 4, 0, Math.PI*2); ctx.fill();
+        }
+      }
+
+      // players
+      for (const p of Object.values(renderState.players)) {
+        let visible = p.alive;
+        if (p.role === 'ghost' && localRole === 'hunter') {
+          visible = p.alive && ghostIsVisibleToHunters(p, t);
+        }
+        const shouldRender = world.gameActive || p.id === localId || isHost;
+        if (!shouldRender) continue;
+        if (world.gameActive && !visible) continue;
+
+        let base = COLORS.spectator, edge = '#888';
+        if (p.role === 'hunter') { base = COLORS.hunter; edge = COLORS.hunterEdge; }
+        if (p.role === 'ghost') { base = COLORS.ghost; edge = COLORS.ghostEdge; }
+
+        // stunned/respawn fade
+        if (!p.alive || (p.role === 'hunter' && p.respawnAt > t)) ctx.globalAlpha = 0.35;
+
+        ctx.beginPath(); ctx.arc(p.x, p.y, PLAYER_RADIUS, 0, Math.PI*2);
+        ctx.fillStyle = base; ctx.fill();
+        ctx.lineWidth = 3; ctx.strokeStyle = edge; ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#cfe3ff';
+        let tag = p.name || p.id;
+        if (p.role === 'ghost' && world.gameActive) tag += `  ❤:${Math.max(0, GHOST_MAX_HITS - (p.hitsTaken||0))}`;
+        if (p.role === 'hunter' && world.gameActive) tag += `  ❤:${p.lives ?? 3}`;
+        ctx.fillText(tag, p.x, p.y - PLAYER_RADIUS - 10);
+      }
+
+      if (localRole === 'hunter' && world.gameActive) {
+        ctx.strokeStyle = '#ffd86c'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(aiming.x, aiming.y, 10, 0, Math.PI*2); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(aiming.x-14, aiming.y); ctx.lineTo(aiming.x+14, aiming.y);
+        ctx.moveTo(aiming.x, aiming.y-14); ctx.lineTo(aiming.x, aiming.y+14); ctx.stroke();
+      }
+    }
+
+    // -----------------------------
+    // Loops
+    // -----------------------------
+    let tickInt = null, snapInt = null, drawInt = null, inputInt = null;
+    function startHostLoops() {
+      if (tickInt) return;
+      tickInt = setInterval(()=>hostTick(1000/TICK_HZ), 1000/TICK_HZ);
+      snapInt = setInterval(()=>hostBroadcastSnapshot(), 1000/SNAPSHOT_HZ);
+      drawInt = setInterval(draw, 1000/60);
+      inputInt = setInterval(sendInputs, 1000/30); // host updates its own input here
+    }
+    function startClientLoops() {
+      if (drawInt) return;
+      drawInt = setInterval(draw, 1000/60);
+      inputInt = setInterval(sendInputs, 1000/30);
+    }
+    function stopAllLoops() {
+      [tickInt,snapInt,drawInt,inputInt].forEach(id=>{ if(id) clearInterval(id); });
+      tickInt=snapInt=drawInt=inputInt=null;
+    }
+
+    // -----------------------------
+    // PeerJS wiring
+    // -----------------------------
+    function initHost() {
+      isHost = true;
+      const id = 'HNG-' + roomCode;
+      peer = new Peer(id, peerOpts);
+      peer.on('open', (peerId) => {
+        localId = peerId;
+        hostAddPlayer(localId, nameInput.value || 'Player');
+
+        roomKpi.textContent = roomCode;
+        lobbyRoomCode.textContent = roomCode;
+        menu.style.display = 'none';
+        lobby.style.display = 'block';
+        hud.style.display = 'grid';
+        overlayMsg.textContent = 'Waiting for players...';
+
+        startHostLoops();
+        hostBroadcastSnapshot();
+      });
+      peer.on('connection', (conn) => {
+        connMap[conn.peer] = conn;
+        conn.on('data', (msg) => {
+          const {t, d} = msg || {};
+          const p = world.players[conn.peer];
+          if (t === 'join') {
+            const np = hostAddPlayer(conn.peer, d.name);
+            conn.send({t:'welcome', d:{id: conn.peer, role: np.role, room: roomCode, gameActive: world.gameActive}});
+            hostBroadcastSnapshot();
+          } else if (world.gameActive && t === 'input') {
+            if (!p) return;
+            p.input = {keys: d.keys || {}};
+          } else if (world.gameActive && t === 'shoot') {
+            if (!p) return;
+            hostSpawnBullet(p, d.aimX, d.aimY);
+          } else if (t === 'ping') {
+            conn.send({t:'pong', d:{t: d.t, serverTime: now()}});
+          } else if (!world.gameActive && t === 'roleChange') {
+            if (!p) return;
+            p.role = d.role;
+            hostBroadcastSnapshot();
+          }
+        });
+        conn.on('close', () => hostRemovePlayer(conn.peer));
+        conn.on('error', (err) => { console.error(`Conn error ${conn.peer}:`, err); hostRemovePlayer(conn.peer); });
+      });
+      peer.on('disconnected', () => overlayMsg.textContent = 'Disconnected. Attempting reconnect...');
+      peer.on('error', (e) => { console.error(e); overlayMsg.textContent = 'Peer error (check HTTPS or room already in use)'; });
+    }
+
+    function initClient() {
+      isHost = false;
+      peer = new Peer(undefined, peerOpts);
+      peer.on('open', (id) => {
+        localId = id; roomKpi.textContent = roomCode;
+        const roomId = 'HNG-' + roomCode;
+        hostConn = peer.connect(roomId);
+        hostConn.on('open', () => {
+          hostConn.send({t:'join', d:{name: nameInput.value || 'Player'}});
+          menu.style.display = 'none';
+          hud.style.display = 'grid';
+          lobby.style.display = 'block';
+          overlayMsg.textContent = 'Joining lobby...';
+          startClientLoops();
+        });
+        hostConn.on('data', (msg) => {
+          const {t, d} = msg || {};
+          if (t === 'welcome') {
+            // Do NOT apply snapshot here; wait for the real snapshot
+            localId = d.id;
+            localRole = d.role;
+            roomCode = d.room;
+            roleBadgeSet(localRole);
+            lobbyRoomCode.textContent = roomCode;
+            overlayMsg.textContent = '';
+          } else if (t === 'snapshot') {
+            applySnapshot(d);
+          } else if (t === 'pong') {
+            const rtt = Math.max(1, Math.round(now() - d.t));
+            pingKpi.textContent = rtt;
+          } else if (t === 'gameOver') {
+            overlayMsg.textContent = d.winner === 'hunters' ? 'Hunters Win!' : 'Ghosts Win!';
+            setTimeout(()=>{ if (!renderState.gameActive) overlayMsg.textContent = 'Game Over! Waiting for host to Reset.'; }, 3000);
+          }
+        });
+        hostConn.on('close', () => { overlayMsg.textContent = 'Host closed the room.'; stopAllLoops(); });
+        hostConn.on('error', (err) => { console.error('Host conn error:', err); overlayMsg.textContent = 'Connection error.'; stopAllLoops(); });
+      });
+      peer.on('error', (e) => { console.error(e); overlayMsg.textContent = 'Peer error (check HTTPS / code / connectivity)'; });
+    }
+
+    // -----------------------------
+    // UI Buttons
+    // -----------------------------
+    function startGameAsHost() {
+      if (!isHost || world.gameActive) return;
+      // Validate roles
+      const players = Object.values(world.players);
+      const hunters = players.filter(p=>p.role==='hunter').length;
+      const ghosts  = players.filter(p=>p.role==='ghost').length;
+      if (hunters < 1 || ghosts < 1) {
+        lobbyError.textContent = 'Need at least 1 Hunter and 1 Ghost to start';
+        return;
+      }
+      world.gameActive = true;
+      overlayMsg.textContent = '';
+      world.bullets = [];
+      world.score = {hunterKills:0, ghostDowns:0};
+      world.portals.forEach(p=>p.cooldown=0);
+
+      for (const p of players) {
+        if (p.role === 'spectator') { p.alive = false; p.respawnAt = 0; continue; }
+        const s = placeAtSpawn(p.role);
+        p.x = s.x; p.y = s.y; p.alive = true;
+        p.hitsTaken = 0; p.visibleUntil = 0; p.respawnAt = 0;
+        if (p.role === 'hunter') p.lives = 3;
+      }
+      hostBroadcastSnapshot();
+    }
+
+    createBtn.addEventListener('click', () => {
+      const code = (codeInput.value || '').trim();
+      if (!/^\d{4}$/.test(code)) { codeInput.value = randomCode(); return; }
+      roomCode = code; initHost();
+    });
+    joinBtn.addEventListener('click', () => {
+      const code = (codeInput.value || '').trim();
+      if (!/^\d{4}$/.test(code)) { codeInput.value = randomCode(); return; }
+      roomCode = code; initClient();
+    });
+    resetBtn.addEventListener('click', () => {
+      if (!isHost || !world.gameActive) return;
+      world.score = {hunterKills:0, ghostDowns:0};
+      world.bullets = [];
+      world.portals.forEach(p => p.cooldown = 0);
+      for (const p of Object.values(world.players)) {
+        if (p.role === 'spectator') { p.alive = false; continue; }
+        const s = placeAtSpawn(p.role);
+        p.x = s.x; p.y = s.y; p.alive = true;
+        p.hitsTaken = 0; p.visibleUntil = 0; p.respawnAt = 0;
+        if (p.role === 'hunter') p.lives = 3;
+      }
+      overlayMsg.textContent = '';
+      hostBroadcastSnapshot();
+    });
+    startBtn.addEventListener('click', startGameAsHost);
+
+    // Defaults
+    codeInput.value = randomCode();
+    nameInput.value = 'Player' + Math.floor(Math.random()*100);
+
+    // Loops start with first draw
+    draw();
+  </script>
+</body>
+</html>
